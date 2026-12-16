@@ -199,7 +199,8 @@ public final class GameLoopManager {
                 new OnFireSystem(entityData, levelInfo.getLevelData(), gameController.getGameTimer(), gameEventService),
                 (IGameLogicUpdatable) taskManager);
 
-        loops.add(new GameLoop(gameLogicThread, 1_000_000_000 / levelInfo.getLevelData().getGameLevel().getTicksPerSec(), "Logic"));
+        loops.add(new GameLoop(gameLogicThread, 1_000_000_000 / levelInfo.getLevelData().getGameLevel().getTicksPerSec(), "Logic",
+                GameLoopManager::getGameSpeed));
 
         // Animation systems
         final GameLogicManager gameAnimationThread = new GameLogicManager(
@@ -210,12 +211,23 @@ public final class GameLoopManager {
                         levelInfo.getLevelData().getGameLevel().getTicksPerSec(), gameEventService),
                 new CreatureFallSystem(entityData, gameController.getGameTimer(), gameEventService,
                         gameWorldController.getCreaturesController()));
-        loops.add(new GameLoop(gameAnimationThread, GameLoop.INTERVAL_FPS_60, "Animation"));
+        loops.add(new GameLoop(gameAnimationThread, GameLoop.INTERVAL_FPS_60, "Animation", GameLoopManager::getGameSpeed));
 
         // Steering
         loops.add(new GameLoop(new GameLogicManager(new MovementSystem(entityData, gameWorldController.getMapController()),
                 new PossessedMovementSystem(entityData, gameWorldController.getMapController(),
-                        positionSystem, gameWorldController.getCreaturesController())), GameLoop.INTERVAL_FPS_60, "Steering"));
+                        positionSystem, gameWorldController.getCreaturesController())), GameLoop.INTERVAL_FPS_60, "Steering",
+                GameLoopManager::getGameSpeed));
+    }
+
+    /**
+     * The speed of the game, set by the host. All the loops run at this speed, with the same nominal tick, so the
+     * game time (and with it everything that runs on it) goes faster or slower, the wall clock is not touched.
+     *
+     * @return the game speed, 1 is the normal speed
+     */
+    private static double getGameSpeed() {
+        return Settings.getInstance().getGameSpeed();
     }
 
     public void pause() {

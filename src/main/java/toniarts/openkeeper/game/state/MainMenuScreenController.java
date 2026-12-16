@@ -899,7 +899,7 @@ public final class MainMenuScreenController implements IMainMenuScreenController
         listBox.selectItemByIndex(selected);
 
         screen.findNiftyControl("mouseSensitivity", Slider.class).setValue((float) Settings.Setting.MOUSE_SENSITIVITY.getDefaultValue());
-        screen.findNiftyControl("gameSpeed", Slider.class).setValue((float) Settings.Setting.GAME_SPEED.getDefaultValue());
+        screen.findNiftyControl("gameSpeed", Slider.class).setValue(Main.getUserSettings().getGameSpeed());
         screen.findNiftyControl("scrollSpeed", Slider.class).setValue((float) Settings.Setting.SCROLL_SPEED.getDefaultValue());
         screen.findNiftyControl("invertMouse", CheckBox.class).setChecked((boolean) Settings.Setting.MOUSE_INVERT.getDefaultValue());
     }
@@ -1191,6 +1191,23 @@ public final class MainMenuScreenController implements IMainMenuScreenController
                 int index = types.indexOf(clientInfo.getKeeper().getAiType());
                 state.getLobbyState().getLobbyService().changeAIType(clientInfo,
                         types.get(Math.floorMod(index + Integer.parseInt(step), types.size())));
+            }
+        }
+    }
+
+    /**
+     * The game speed of the games started from here on, and the running one
+     */
+    @NiftyEventSubscriber(id = "gameSpeed")
+    public void onGameSpeedChanged(String id, SliderChangedEvent event) {
+        Settings settings = Main.getUserSettings();
+        float speed = Settings.clampGameSpeed(event.getValue());
+        if (speed != settings.getGameSpeed()) {
+            settings.setSetting(Settings.Setting.GAME_SPEED, speed);
+            try {
+                settings.save();
+            } catch (IOException ex) {
+                logger.log(Logger.Level.ERROR, ex);
             }
         }
     }

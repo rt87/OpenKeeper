@@ -20,6 +20,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.DoubleSupplier;
 import toniarts.openkeeper.game.logic.IGameLogicUpdatable;
 
 /**
@@ -38,6 +39,7 @@ public final class GameLoop {
     private final Runner loop;
 
     private final long updateRate;
+    private final DoubleSupplier speed;
     private final AtomicBoolean pauseFlag = new AtomicBoolean(false);
 
     public GameLoop(IGameLogicUpdatable gameLoopManager) {
@@ -49,8 +51,23 @@ public final class GameLoop {
     }
 
     public GameLoop(IGameLogicUpdatable gameLoopManager, long updateRateNanos, String name) {
+        this(gameLoopManager, updateRateNanos, name, () -> 1.0);
+    }
+
+    /**
+     * A game loop with an adjustable speed. The speed is asked on every round, so it can change while the loop is
+     * running. At speed 2 the ticks come twice as often, the length of a tick given to the logic stays the nominal
+     * one, so the game time runs twice as fast without making the steps any bigger.
+     *
+     * @param gameLoopManager the logic to run
+     * @param updateRateNanos the nominal time between the ticks, at speed 1
+     * @param name name of the loop
+     * @param speed the speed multiplier, 1 is the normal speed
+     */
+    public GameLoop(IGameLogicUpdatable gameLoopManager, long updateRateNanos, String name, DoubleSupplier speed) {
         this.gameLoopManager = gameLoopManager;
         this.updateRate = updateRateNanos;
+        this.speed = speed;
         this.loop = new Runner(NAME_PREFIX + " " + name);
     }
 
@@ -84,6 +101,27 @@ public final class GameLoop {
     }
 
     /**
+     * A usable speed multiplier, anything else than a positive number is the normal speed
+     *
+     * @param speed the wanted speed
+     * @return the speed to use
+     */
+    static double sanitizeSpeed(double speed) {
+        return Double.isFinite(speed) && speed > 0 ? speed : 1.0;
+    }
+
+    /**
+     * The time between the ticks at a speed
+     *
+     * @param nominalNanos the time between the ticks at speed 1
+     * @param speed the speed multiplier
+     * @return the time between the ticks, in nanoseconds
+     */
+    static long scaledUpdateRate(long nominalNanos, double speed) {
+        return Math.max(1L, Math.round(nominalNanos / sanitizeSpeed(speed)));
+    }
+
+    /**
      * Use our own thread instead of a java executor because we need more control over the update loop.
      * ScheduledThreadPoolExecutor will try to call makeup frames if it gets behind and we'd rather just drop
      * them. Furthermore, this allows us to 'busy wait' for the next 'frame'.
@@ -111,6 +149,8 @@ public final class GameLoop {
             gameLoopManager.start();
 
             long frameRate = 0;
+            double currentSpeed = sanitizeSpeed(speed.getAsDouble());
+            long rate = scaledUpdateRate(updateRate, currentSpeed);
             long lastTime = System.nanoTime();
             while (go.get()) {
                 // Check pause
@@ -129,16 +169,27 @@ public final class GameLoop {
                     }
                 }
 
+                // The speed can be changed any time, keep the place in the tick so that there is no jump
+                double newSpeed = sanitizeSpeed(speed.getAsDouble());
+                if (newSpeed != currentSpeed) {
+                    long newRate = scaledUpdateRate(updateRate, newSpeed);
+                    frameRate = Math.round(frameRate * ((double) newRate / rate));
+                    rate = newRate;
+                    currentSpeed = newSpeed;
+                }
+
                 long time = System.nanoTime();
                 long delta = time - lastTime;
 
-                if (delta + frameRate >= updateRate) {
+                if (delta + frameRate >= rate) {
                     lastTime = time;
-                    frameRate += delta - updateRate;
-                    gameLoopManager.processTick(delta / 1_000_000_000f);
+                    frameRate += delta - rate;
+
+                    // The time passed in the game, not on the wall clock
+                    gameLoopManager.processTick((float) (delta / 1_000_000_000.0 * currentSpeed));
                     long tickTime = System.nanoTime() - time;
                     // Logging
-                    logger.log(tickTime < updateRate ? Level.TRACE : Level.ERROR, "Loop \"{0}\" took {1} ms!",
+                    logger.log(tickTime < rate ? Level.TRACE : Level.ERROR, "Loop \"{0}\" took {1} ms!",
                             getName(), TimeUnit.NANOSECONDS.toMillis(tickTime));
                 }
 
@@ -157,7 +208,7 @@ public final class GameLoop {
                 // Which probably means that on Windows, we'll be responsive
                 // every other loop iteration.  It's an imperfect world and
                 // the only alternative is true CPU heating busy-waiting.
-                long sleep = TimeUnit.NANOSECONDS.toMillis(updateRate - frameRate);
+                long sleep = TimeUnit.NANOSECONDS.toMillis(rate - frameRate);
                 if (sleep > 0) {
                     try {
                         // More then 0 here and we underflow constantly.

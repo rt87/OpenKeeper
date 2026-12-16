@@ -77,6 +77,8 @@ final class PauseMenuSettings {
     private final EventTopicSubscriber<DropDownSelectionChangedEvent> resolutionSubscriber = this::onResolutionChanged;
     private final EventTopicSubscriber<CheckBoxStateChangedEvent> fullscreenSubscriber = this::onFullscreenChanged;
     private final EventTopicSubscriber<SliderChangedEvent> volumeSubscriber = this::onSoundVolumeChanged;
+    private final EventTopicSubscriber<SliderChangedEvent> gameSpeedSubscriber = this::onGameSpeedChanged;
+    private boolean gameSpeedActive;
 
     PauseMenuSettings(Nifty nifty, Main app, Screen screen) {
         this.nifty = nifty;
@@ -312,7 +314,10 @@ final class PauseMenuSettings {
         listBox.selectItemByIndex(0);
 
         find("mouseSensitivity", Slider.class).setValue((float) Settings.Setting.MOUSE_SENSITIVITY.getDefaultValue());
-        find("gameSpeed", Slider.class).setValue((float) Settings.Setting.GAME_SPEED.getDefaultValue());
+        find("gameSpeed", Slider.class).setValue(Main.getUserSettings().getGameSpeed());
+        gameSpeedActive = true;
+        nifty.unsubscribe("gameSpeed", gameSpeedSubscriber);
+        nifty.subscribe(screen, "gameSpeed", SliderChangedEvent.class, gameSpeedSubscriber);
         find("scrollSpeed", Slider.class).setValue((float) Settings.Setting.SCROLL_SPEED.getDefaultValue());
         find("invertMouse", CheckBox.class).setChecked((boolean) Settings.Setting.MOUSE_INVERT.getDefaultValue());
     }
@@ -326,6 +331,11 @@ final class PauseMenuSettings {
         parchmentSliders.clear();
         nifty.unsubscribe("resolution", resolutionSubscriber);
         nifty.unsubscribe("fullscreen", fullscreenSubscriber);
+
+        if (gameSpeedActive) {
+            gameSpeedActive = false;
+            nifty.unsubscribe("gameSpeed", gameSpeedSubscriber);
+        }
 
         if (soundSettingsActive) {
             soundSettingsActive = false;
@@ -349,6 +359,18 @@ final class PauseMenuSettings {
                 find("musicVolume", Slider.class).getValue(),
                 find("voiceVolume", Slider.class).getValue(),
                 find("sfxVolume", Slider.class).getValue());
+    }
+
+    /**
+     * The game speed takes effect right away, the game loops read it on every round
+     */
+    private void onGameSpeedChanged(String id, SliderChangedEvent event) {
+        Settings settings = Main.getUserSettings();
+        float speed = Settings.clampGameSpeed(find("gameSpeed", Slider.class).getValue());
+        if (speed != settings.getGameSpeed()) {
+            settings.setSetting(Settings.Setting.GAME_SPEED, speed);
+            save();
+        }
     }
 
     private void save() {

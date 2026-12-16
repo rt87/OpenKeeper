@@ -262,6 +262,8 @@ public final class Settings {
     
     private static final Settings INSTANCE;
     private static final int MAX_FPS = 200;
+    public static final float MIN_GAME_SPEED = 0.25f;
+    public static final float MAX_GAME_SPEED = 4f;
     private static final Path USER_HOME_FOLDER = Paths.get(System.getProperty("user.home"), ".".concat(Main.TITLE));
     private static final Path USER_SETTINGS_FILE = USER_HOME_FOLDER.resolve("openkeeper.properties");
     public static final List<String> RENDERERS = Settings.getRenderers();
@@ -390,6 +392,28 @@ public final class Settings {
      */
     public float getFloat(ISetting setting) {
         return (float) getSetting(setting);
+    }
+
+    /**
+     * Get the game speed, kept in the range of the speed slider
+     *
+     * @return the game speed, 1 is the normal speed
+     */
+    public float getGameSpeed() {
+        return clampGameSpeed(getFloat(Setting.GAME_SPEED));
+    }
+
+    /**
+     * Limit a game speed to the range of the speed slider
+     *
+     * @param speed the speed
+     * @return the speed to use, the normal speed if it is not a number
+     */
+    public static float clampGameSpeed(float speed) {
+        if (Float.isNaN(speed)) {
+            return 1.0f;
+        }
+        return Math.max(MIN_GAME_SPEED, Math.min(MAX_GAME_SPEED, speed));
     }
 
     /**
