@@ -25,6 +25,7 @@ import com.simsilica.es.base.DefaultEntityData;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -63,6 +64,30 @@ class MovementSystemTest {
         float facing = entityData.getComponent(creature, Position.class).rotation;
         double cos = (Math.sin(facing) * 1 + Math.cos(facing) * 2) / Math.sqrt(5);
         assertTrue(cos > Math.cos(0.2), "facing " + Math.toDegrees(Math.acos(cos)) + " degrees away");
+    }
+
+    /**
+     * A creature walking a short path arrives, whatever the (constant) tick length is
+     */
+    @Disabled("bug: with a constant tick of 0.25 s or 0.5 s a creature oscillates around the path end and never arrives")
+    @ParameterizedTest
+    @ValueSource(floats = {0.05f, 0.1f, 0.25f, 0.5f})
+    void arrivesAtTheEndOfAShortPathWithAConstantTick(float tpf) {
+        for (float speed : new float[]{1f, 2f, 3f}) {
+            EntityData entityData = new DefaultEntityData();
+            EntityId creature = entityData.createEntity();
+            entityData.setComponents(creature, new Position(0, new Vector3f(10.5f, 0, 23.5f)), new Mobile(false, true, true, speed),
+                    new Navigation(new Point(13, 23), null, List.of(new Vector2(10.5f, 23.5f), new Vector2(13.5f, 23.5f))));
+            MovementSystem movementSystem = new MovementSystem(entityData, map(false, false));
+
+            int maxTicks = (int) (30 / tpf);
+            for (int tick = 0; tick < maxTicks && entityData.getComponent(creature, Navigation.class) != null; tick++) {
+                movementSystem.processTick(tpf);
+            }
+
+            assertNull(entityData.getComponent(creature, Navigation.class), "still walking after 30 s at speed " + speed + ", x "
+                    + entityData.getComponent(creature, Position.class).position.x);
+        }
     }
 
     /**
