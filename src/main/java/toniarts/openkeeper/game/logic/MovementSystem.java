@@ -206,9 +206,10 @@ public final class MovementSystem implements IGameLogicUpdatable {
 
     private void applySteering(EntityId entityId, ISteerableEntity steerableEntity, SteeringAcceleration<Vector2> steering, float tpf) {
 
-        // We are done
+        // We are done. The steering is zero only when the creature is within the arrival tolerance of the end of
+        // the path, so do not wait for the velocity to die out as well. The brake of a creature is limited, with a
+        // long tick it overshoots the tolerance again and again and never stops
         if (steering.isZero()
-                && steerableEntity.getLinearVelocity().isZero(steerableEntity.getZeroLinearSpeedThreshold())
                 && isZeroAngular(steerableEntity.getAngularVelocity(), steerableEntity.getZeroLinearSpeedThreshold())) {
             entityData.removeComponent(entityId, Navigation.class);
             return;

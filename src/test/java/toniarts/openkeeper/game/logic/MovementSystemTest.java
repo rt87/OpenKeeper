@@ -25,7 +25,6 @@ import com.simsilica.es.base.DefaultEntityData;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -69,7 +68,6 @@ class MovementSystemTest {
     /**
      * A creature walking a short path arrives, whatever the (constant) tick length is
      */
-    @Disabled("bug: with a constant tick of 0.25 s or 0.5 s a creature oscillates around the path end and never arrives")
     @ParameterizedTest
     @ValueSource(floats = {0.05f, 0.1f, 0.25f, 0.5f})
     void arrivesAtTheEndOfAShortPathWithAConstantTick(float tpf) {
