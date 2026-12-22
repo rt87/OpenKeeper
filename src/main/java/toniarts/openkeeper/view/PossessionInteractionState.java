@@ -27,7 +27,6 @@ import com.jme3.input.event.KeyInputEvent;
 import com.jme3.input.event.MouseButtonEvent;
 import com.jme3.input.event.MouseMotionEvent;
 import com.jme3.input.event.TouchEvent;
-import com.jme3.math.Vector2f;
 import com.jme3.scene.Spatial;
 import com.simsilica.es.EntityId;
 import java.lang.System.Logger;
@@ -62,7 +61,6 @@ public abstract class PossessionInteractionState extends AbstractPauseAwareState
     private EntityId target;
     private Spatial cameraTransitionTarget;
     private RawInputListener inputListener;
-    public Vector2f mousePosition = Vector2f.ZERO;
     private Action action;
 
     public PossessionInteractionState(boolean enabled) {
@@ -246,8 +244,6 @@ public abstract class PossessionInteractionState extends AbstractPauseAwareState
 
             @Override
             public void onMouseMotionEvent(MouseMotionEvent evt) {
-
-                mousePosition.set(evt.getX(), evt.getY());
             }
 
             @Override
