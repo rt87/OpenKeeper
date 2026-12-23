@@ -147,10 +147,12 @@ import toniarts.openkeeper.utils.WorldUtils;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -293,6 +295,11 @@ public final class CreatureController extends EntityController implements ICreat
      */
     private static final Set<CreatureState> EAT_INTERRUPTIBLE_STATES = EnumSet.of(CreatureState.IDLE,
             CreatureState.WANDER, CreatureState.WORK, CreatureState.DANCING);
+
+    /** States in which a creature doesn't walk, wherever it is */
+    private static final Set<CreatureState> HELPLESS_STATES = EnumSet.of(CreatureState.UNCONSCIOUS,
+            CreatureState.STUNNED, CreatureState.FALLEN, CreatureState.GETTING_UP, CreatureState.DRAGGED,
+            CreatureState.IMPRISONED, CreatureState.TORTURED, CreatureState.DEAD);
 
     /**
      * DK II's fight states (state class 0x16). A creature has a fight target
@@ -2905,12 +2912,67 @@ public final class CreatureController extends EntityController implements ICreat
 
         stateMachine.update();
 
+        // Whatever we are up to, off the lava first
+        getOffLava();
+
         // Also change our state component
         CreatureAi creatureAi = entityData.getComponent(entityId, CreatureAi.class);
         if (creatureAi == null || stateMachine.getCurrentState() != creatureAi.getCreatureState()) {
             entityData.setComponent(entityId, new CreatureAi(gameTimer.getGameTime(), stateMachine.getCurrentState(), creature.getId(),
                     creatureAi == null ? null : creatureAi.getTargetState()));
         }
+    }
+
+    /**
+     * A creature that can't walk on lava, yet stands on it, as after its Wooden
+     * Bridge burnt away, walks the shortest way back to solid ground. It may
+     * cross lava to get out (see canWalkOnLava), so every other walk is
+     * replaced until it is off. With no shore to reach, it is left to go where
+     * it likes
+     */
+    private void getOffLava() {
+        Mobile mobile = entityData.getComponent(entityId, Mobile.class);
+        Position position = entityData.getComponent(entityId, Position.class);
+        if (mobile == null || mobile.canFly || mobile.canWalkOnLava || position == null
+                || !mapController.isLava(WorldUtils.vectorToPoint(position.position))
+                || HELPLESS_STATES.contains(stateMachine.getCurrentState())
+                || entityData.getComponent(entityId, Frozen.class) != null || isIncapacitated()) {
+            return;
+        }
+
+        Point start = WorldUtils.vectorToPoint(position.position);
+        Point shore = findShore(start, mobile.canWalkOnWater);
+        Navigation navigation = entityData.getComponent(entityId, Navigation.class);
+        if (shore != null && (navigation == null || !shore.equals(navigation.target))) {
+            createNavigation(start, shore, null);
+        }
+    }
+
+    /**
+     * The nearest tile off the lava that we can walk to, going through the
+     * lava only, or null if there is none
+     */
+    private Point findShore(Point start, boolean swims) {
+        Deque<Point> lava = new ArrayDeque<>();
+        Set<Point> seen = new HashSet<>();
+        lava.add(start);
+        seen.add(start);
+        while (!lava.isEmpty()) {
+            Point from = lava.poll();
+            for (Point offset : NEIGHBOUR_TILES) {
+                Point tile = new Point(from.x + offset.x, from.y + offset.y);
+                if (!seen.add(tile) || mapController.getMapData().getTile(tile) == null) {
+                    continue;
+                }
+                if (mapController.isLava(tile)) {
+                    lava.add(tile);
+                } else if (!mapController.isSolid(tile) && (swims || !mapController.isWater(tile))
+                        && navigationService.findPath(start, tile, this) != null) {
+                    return tile;
+                }
+            }
+        }
+        return null;
     }
 
     /**

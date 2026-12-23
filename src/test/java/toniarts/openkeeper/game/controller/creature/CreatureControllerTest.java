@@ -47,6 +47,7 @@ import toniarts.openkeeper.game.component.Frozen;
 import toniarts.openkeeper.game.component.Gold;
 import toniarts.openkeeper.game.component.Health;
 import toniarts.openkeeper.game.component.MeleeHit;
+import toniarts.openkeeper.game.component.Mobile;
 import toniarts.openkeeper.game.component.Navigation;
 import toniarts.openkeeper.game.component.ObjectComponent;
 import toniarts.openkeeper.game.component.ObjectViewState;
@@ -80,6 +81,7 @@ import toniarts.openkeeper.game.logic.CreatureSleepSystem;
 import toniarts.openkeeper.game.logic.HealthSystem;
 import toniarts.openkeeper.game.logic.IEntityPositionLookup;
 import toniarts.openkeeper.game.map.IMapDataInformation;
+import toniarts.openkeeper.game.map.IMapTileInformation;
 import toniarts.openkeeper.game.navigation.INavigationService;
 import toniarts.openkeeper.game.task.ITaskManager;
 import toniarts.openkeeper.game.task.Task;
@@ -1445,6 +1447,54 @@ class CreatureControllerTest {
         }
     }
 
+    @Test
+    void aCreatureOnLavaMakesForTheNearestShoreInsteadOfItsOwnWay() {
+        try (Fixture f = new Fixture(9)) {
+            f.strandOnLava(false);
+            f.data.setComponent(f.entity, new Navigation(new Point(3, 4), new Point(20, 4), List.of()));
+
+            f.controller.processTick(.25f);
+
+            assertEquals(new Point(2, 4), f.walkTarget());
+        }
+    }
+
+    @Test
+    void aCreatureOnLavaPassesOverAShoreItCannotReach() {
+        try (Fixture f = new Fixture(9)) {
+            f.strandOnLava(false);
+            f.walkable = tile -> !tile.equals(new Point(2, 4));
+
+            f.controller.processTick(.25f);
+
+            Point target = f.walkTarget();
+            assertTrue(target.x == 2 && Math.abs(target.y - 4) == 1, "Target " + target);
+        }
+    }
+
+    @Test
+    void aLavaWalkerStaysOnTheLava() {
+        try (Fixture f = new Fixture(9)) {
+            f.strandOnLava(true);
+
+            f.controller.processTick(.25f);
+
+            assertNull(f.walkTarget());
+        }
+    }
+
+    @Test
+    void aFrozenCreatureOnLavaStaysWhereItIs() {
+        try (Fixture f = new Fixture(9)) {
+            f.strandOnLava(false);
+            f.data.setComponent(f.entity, new Frozen(0, 10));
+
+            f.controller.processTick(.25f);
+
+            assertNull(f.walkTarget());
+        }
+    }
+
     private static final class Fixture implements AutoCloseable {
         final EntityData data = new DefaultEntityData();
         final EntityId entity = data.createEntity();
@@ -1453,6 +1503,7 @@ class CreatureControllerTest {
         final Map<Long, Task> tasks = new HashMap<>();
         final AtomicBoolean reachable = new AtomicBoolean(true);
         java.util.function.Predicate<Point> walkable = tile -> true;
+        java.util.function.Predicate<Point> lava = tile -> false;
         List<IRoomController> rooms = List.of();
         final Creature definition;
         final Keeper keeper = new Keeper(false, (short) 3);
@@ -1513,12 +1564,17 @@ class CreatureControllerTest {
             });
             IMapDataInformation<?> mapData = proxy(IMapDataInformation.class, (method, args) -> switch (method) {
                 case "getWidth", "getHeight" -> 32;
+                case "getTile" -> proxy(IMapTileInformation.class, (method2, args2) -> {
+                    throw new UnsupportedOperationException(method2);
+                });
                 default -> throw new UnsupportedOperationException(method);
             });
             IMapController map = proxy(IMapController.class, (method, args) -> switch (method) {
                 case "getRoomControllerByCoordinates" -> roomHere;
                 case "getRoomControllers" -> rooms;
                 case "getMapData" -> mapData;
+                case "isLava" -> lava.test((Point) args[0]);
+                case "isSolid", "isWater" -> false;
                 default -> throw new UnsupportedOperationException(method);
             });
             ITaskManager taskManager = proxy(ITaskManager.class, (method, args) -> switch (method) {
@@ -1647,6 +1703,20 @@ class CreatureControllerTest {
             sleepSystem = new CreatureSleepSystem(data, kwd, () -> time);
             moodSystem = new CreatureMoodSystem(data, kwd, List.of(), () -> time, settings, null);
             healthSystem = new HealthSystem(data, lookup, settings, null, null, List.of(), map, () -> time, eventService);
+        }
+
+        /**
+         * A walking creature at 3,4 on lava from column 3 to 6, as left behind
+         * by a burnt bridge
+         */
+        void strandOnLava(boolean canWalkOnLava) {
+            lava = tile -> tile.x >= 3 && tile.x <= 6;
+            data.setComponent(entity, new Mobile(false, false, canWalkOnLava, 1));
+        }
+
+        Point walkTarget() {
+            Navigation navigation = data.getComponent(entity, Navigation.class);
+            return navigation == null ? null : navigation.target;
         }
 
         Task task(long id, TaskType type) {
